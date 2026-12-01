@@ -88,12 +88,22 @@ public class InteractiveGridFrame extends JFrame implements UdpEventListener {
     private boolean rolledThisTurn;
     private volatile boolean closing;
     private final Set<String> connectedPlayers = new HashSet<>();
+    private final String serverHost;
+    private final int serverPort;
 
     public InteractiveGridFrame(String playerId, Color playerColor) {
         this(playerId, playerColor, null);
     }
 
     public InteractiveGridFrame(String playerId, Color playerColor, String authToken) {
+        this(playerId, playerColor, authToken, "localhost", game.server.Protocol.DEFAULT_PORT);
+    }
+
+    /** serverHost / serverPort: the game server chosen in the LAN lobby (Member 5). */
+    public InteractiveGridFrame(String playerId, Color playerColor, String authToken,
+                                String serverHost, int serverPort) {
+        this.serverHost = serverHost;
+        this.serverPort = serverPort;
         String cleanId = (playerId == null || playerId.isBlank()) ? "P1" : playerId.trim().toUpperCase();
 
         Color cleanColor = (playerColor == null) ? new Color(239, 68, 68) : playerColor;
@@ -411,8 +421,7 @@ public class InteractiveGridFrame extends JFrame implements UdpEventListener {
     private void startTcp(String token) {
         statusLabel.setText("Connecting to TCP game server...");
         Thread reader = new Thread(() -> {
-            try (TcpGameClient client = new TcpGameClient(
-                    "localhost", game.server.Protocol.DEFAULT_PORT, currentPlayer.id)) {
+            try (TcpGameClient client = new TcpGameClient(serverHost, serverPort, currentPlayer.id)) {
                 tcpClient = client;
                 if (closing) return;
                 client.join(token == null ? "ONLINE" : token);
@@ -811,7 +820,7 @@ public class InteractiveGridFrame extends JFrame implements UdpEventListener {
         }
     }
 
-    private static Color parseColorArg(String arg) {
+    public static Color parseColorArg(String arg) {
         if (arg == null) return new Color(239, 68, 68);
         return switch (arg.trim().toUpperCase()) {
             case "BLUE" -> new Color(59, 130, 246);
@@ -822,7 +831,17 @@ public class InteractiveGridFrame extends JFrame implements UdpEventListener {
         };
     }
 
+    /** Opens the LAN lobby (Member 5). "--classic" keeps the original dialogs + localhost login. */
     public static void main(String[] args) {
+        game.discovery.ClassroomTls.useDefaultTrustStore();
+        if (Arrays.asList(args).contains("--classic")) {
+            classicLogin(Arrays.stream(args).filter(a -> !a.equals("--classic")).toArray(String[]::new));
+        } else {
+            game.discovery.LobbyFrame.open(args);
+        }
+    }
+
+    private static void classicLogin(String[] args) {
         SwingUtilities.invokeLater(() -> {
             String playerId;
             Color color;
