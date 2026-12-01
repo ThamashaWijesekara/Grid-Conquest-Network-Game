@@ -454,6 +454,20 @@ final class GameRoom {
         return new ArrayList<>(players.keySet());
     }
 
+    /** Connected players right now (lock-free read; used by LAN discovery beacons). */
+    int playerCount() {
+        return players.size();
+    }
+
+    boolean isGameOver() {
+        lock.lock();
+        try {
+            return gameOver;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     String statsLine() {
         lock.lock();
         try {

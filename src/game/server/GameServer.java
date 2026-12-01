@@ -6,6 +6,7 @@ import game.security.TokenManager;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.net.BindException;
 import java.net.InetSocketAddress;
 import java.net.StandardSocketOptions;
 import java.nio.ByteBuffer;
@@ -65,6 +66,8 @@ public final class GameServer implements AutoCloseable {
     /** All tunables in one place. Public fields keep the demo/test code short. */
     public static final class Config {
         public int port = Protocol.DEFAULT_PORT;
+        /** Ports tried in order when {@link #port} is already in use (empty = fail as before). */
+        public int[] fallbackPorts = {};
         public int workerThreads = Math.max(4, Runtime.getRuntime().availableProcessors());
         public int maxPlayers = Protocol.DEFAULT_MAX_PLAYERS;
         public int gridSize = Protocol.DEFAULT_GRID_SIZE;
@@ -135,16 +138,48 @@ public final class GameServer implements AutoCloseable {
 
     public void start() throws IOException {
         selector = Selector.open();
-        serverChannel = ServerSocketChannel.open();
-        serverChannel.configureBlocking(false);
-        serverChannel.setOption(StandardSocketOptions.SO_REUSEADDR, true);
-        serverChannel.bind(new InetSocketAddress(config.port));      // all interfaces: LAN players can connect
+        serverChannel = bindFirstFree();
         serverChannel.register(selector, SelectionKey.OP_ACCEPT);
 
         running = true;
         ioThread = new Thread(this::ioLoop, "nio-selector");
         ioThread.setDaemon(true);
         ioThread.start();
+    }
+
+    /** Binds config.port, or the first free port of config.fallbackPorts if it is taken. */
+    private ServerSocketChannel bindFirstFree() throws IOException {
+        int[] candidates = new int[1 + config.fallbackPorts.length];
+        candidates[0] = config.port;
+        System.arraycopy(config.fallbackPorts, 0, candidates, 1, config.fallbackPorts.length);
+        BindException lastError = null;
+        for (int port : candidates) {
+            ServerSocketChannel channel = ServerSocketChannel.open();
+            try {
+                channel.configureBlocking(false);
+                channel.setOption(StandardSocketOptions.SO_REUSEADDR, true);
+                channel.bind(new InetSocketAddress(port));      // all interfaces: LAN players can connect
+                if (port != config.port) log("port " + config.port + " is busy, using port " + port);
+                return channel;
+            } catch (BindException e) {
+                channel.close();
+                lastError = e;
+            }
+        }
+        throw lastError;
+    }
+
+    /** Connected players right now (for LAN discovery beacons). */
+    public int playerCount() {
+        return room.playerCount();
+    }
+
+    public int maxPlayers() {
+        return config.maxPlayers;
+    }
+
+    public boolean isGameOver() {
+        return room.isGameOver();
     }
 
     /** The port actually bound (useful when the config asked for port 0). */
