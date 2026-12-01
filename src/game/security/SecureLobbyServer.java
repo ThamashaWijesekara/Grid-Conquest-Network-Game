@@ -7,6 +7,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
+import java.net.BindException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -14,20 +15,46 @@ import java.util.concurrent.ConcurrentHashMap;
 /** A small TLS lobby that demonstrates registration, login and token issuing. */
 public final class SecureLobbyServer {
     private final int port;
+    private final int[] fallbackPorts;
     private final Map<String, PasswordHasher.PasswordRecord> users = new ConcurrentHashMap<>();
     private final TokenManager tokens = new TokenManager(
             SecurityConfig.sharedSecret(), SecurityConfig.TOKEN_LIFETIME);
     private volatile boolean running = true;
+    private SSLServerSocket serverSocket;
 
-    public SecureLobbyServer(int port) {
+    /** @param fallbackPorts tried in order when {@code port} is already in use */
+    public SecureLobbyServer(int port, int... fallbackPorts) {
         this.port = port;
+        this.fallbackPorts = fallbackPorts.clone();
         seedDemoUsers();
     }
 
-    public void start() throws IOException {
+    /** Opens the TLS listening socket on the first free port and returns that port. */
+    public synchronized int bind() throws IOException {
+        if (serverSocket != null) return getPort();
         SSLServerSocketFactory factory = (SSLServerSocketFactory) SSLServerSocketFactory.getDefault();
-        try (SSLServerSocket server = (SSLServerSocket) factory.createServerSocket(port)) {
-            System.out.println("Secure lobby listening on TLS port " + port);
+        BindException lastError = null;
+        for (int i = -1; i < fallbackPorts.length; i++) {
+            int candidate = i < 0 ? port : fallbackPorts[i];
+            try {
+                serverSocket = (SSLServerSocket) factory.createServerSocket(candidate);
+                return getPort();
+            } catch (BindException e) {
+                lastError = e;
+            }
+        }
+        throw lastError;
+    }
+
+    /** The port actually bound, or -1 before {@link #bind()}. */
+    public synchronized int getPort() {
+        return serverSocket == null ? -1 : serverSocket.getLocalPort();
+    }
+
+    public void start() throws IOException {
+        bind();
+        try (SSLServerSocket server = serverSocket) {
+            System.out.println("Secure lobby listening on TLS port " + getPort());
             while (running) {
                 SSLSocket client = (SSLSocket) server.accept();
                 Thread handler = new Thread(() -> handle(client), "Secure-Lobby-Client");

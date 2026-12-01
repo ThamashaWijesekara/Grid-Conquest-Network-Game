@@ -1,3 +1,4 @@
+import game.discovery.DiscoveryHost;
 import game.discovery.DiscoveryProbe;
 import game.security.SecureLobbyServer;
 import game.server.GameServer;
@@ -18,6 +19,8 @@ public class Main {
             BotClient.main(Arrays.copyOfRange(args, 1, args.length));
         } else if (args.length > 0 && "game-stress".equalsIgnoreCase(args[0])) {
             StressTest.main(Arrays.copyOfRange(args, 1, args.length));
+        } else if (args.length > 0 && "host".equalsIgnoreCase(args[0])) {
+            DiscoveryHost.main(Arrays.copyOfRange(args, 1, args.length));
         } else if (args.length > 0 && "discover".equalsIgnoreCase(args[0])) {
             DiscoveryProbe.main(Arrays.copyOfRange(args, 1, args.length));
         } else {

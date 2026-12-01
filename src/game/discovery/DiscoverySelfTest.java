@@ -1,16 +1,76 @@
 package game.discovery;
 
+import game.security.SecureLobbyServer;
+import game.server.GameServer;
+
+import java.net.BindException;
+import java.net.ServerSocket;
+import java.util.Arrays;
+
 /** Member 5 self-test. Run: java -cp build\classes game.discovery.DiscoverySelfTest */
 public final class DiscoverySelfTest {
     private DiscoverySelfTest() {
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         testEncodeDecode();
         testRejectsBadBeacons();
         testNameCleaning();
         testStatus();
+        testFallbackPortList();
+        testGameServerFallback();
+        testLobbyFallback();
         System.out.println("All discovery checks passed");
+    }
+
+    private static void testFallbackPortList() {
+        require(Arrays.equals(DiscoveryConfig.fallbackPorts(9877),
+                new int[]{9879, 9880, 9881, 9882, 9883, 9884, 9885, 9886, 9887, 0}), "lobby fallback list wrong");
+        require(Arrays.equals(DiscoveryConfig.fallbackPorts(9900),
+                new int[]{9901, 9902, 9903, 9904, 9905, 9906, 9907, 9908, 9909, 0}), "game fallback list wrong");
+        int[] nearTop = DiscoveryConfig.fallbackPorts(65_534);
+        require(Arrays.equals(nearTop, new int[]{65_535, 0}), "fallback list ran past port 65535");
+    }
+
+    /** A busy preferred port: with fallbacks the server moves, without them it fails like before. */
+    private static void testGameServerFallback() throws Exception {
+        try (ServerSocket blocker = new ServerSocket(0)) {
+            int busy = blocker.getLocalPort();
+
+            GameServer.Config cfg = new GameServer.Config();
+            cfg.verbose = false;
+            cfg.port = busy;
+            cfg.fallbackPorts = new int[]{busy, 0};       // busy again, then "any free port"
+            GameServer server = new GameServer(cfg);
+            server.start();
+            try {
+                require(server.getPort() != busy && server.getPort() > 0, "game server did not fall back");
+            } finally {
+                server.stop();
+            }
+
+            GameServer.Config strict = new GameServer.Config();
+            strict.verbose = false;
+            strict.port = busy;                            // no fallbacks = the original behaviour
+            GameServer noFallback = new GameServer(strict);
+            boolean failed = false;
+            try {
+                noFallback.start();
+            } catch (BindException expected) {
+                failed = true;
+            }
+            require(failed, "game server without fallbacks should still fail on a busy port");
+        }
+    }
+
+    private static void testLobbyFallback() throws Exception {
+        try (ServerSocket blocker = new ServerSocket(0)) {
+            int busy = blocker.getLocalPort();
+            SecureLobbyServer lobby = new SecureLobbyServer(busy, 0);
+            int bound = lobby.bind();
+            require(bound != busy && bound > 0 && bound == lobby.getPort(), "lobby did not fall back");
+            require(lobby.bind() == bound, "second bind() should keep the same port");
+        }
     }
 
     private static RoomBeacon sample() {

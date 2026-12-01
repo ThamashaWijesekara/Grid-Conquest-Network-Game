@@ -2,6 +2,8 @@ package game.discovery;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.Arrays;
+import java.util.Set;
 
 /**
  * Member 5 - Addressing &amp; Network Discovery: every discovery constant in one place.
@@ -37,6 +39,27 @@ public final class DiscoveryConfig {
     /** Ping request (lobby -> host) and reply (host -> lobby): "GCPING|nonce" / "GCPONG|nonce". */
     public static final String PING = "GCPING";
     public static final String PONG = "GCPONG";
+
+    /** How many alternative ports a server tries before letting the OS choose one. */
+    public static final int FALLBACK_COUNT = 9;
+    /** Ports the team already uses; a fallback never lands on one of these. */
+    private static final Set<Integer> TEAM_PORTS = Set.of(9876, 9877, 9878, 9900);
+
+    /**
+     * Ports to try when {@code preferred} is busy: the next {@value #FALLBACK_COUNT} numbers that are
+     * not a team port, then 0 ("any free port"). The beacon advertises whichever port was bound,
+     * so lobbies still find a server that had to move.
+     * Example: 9877 -> 9879..9887, 0   and   9900 -> 9901..9909, 0
+     */
+    public static int[] fallbackPorts(int preferred) {
+        int[] ports = new int[FALLBACK_COUNT + 1];
+        int n = 0;
+        for (int p = preferred + 1; n < FALLBACK_COUNT && p <= 65_535; p++) {
+            if (!TEAM_PORTS.contains(p)) ports[n++] = p;
+        }
+        ports[n++] = 0;
+        return Arrays.copyOf(ports, n);
+    }
 
     /** The multicast group as an address. It is a literal, so no DNS lookup happens. */
     public static InetAddress group() {
