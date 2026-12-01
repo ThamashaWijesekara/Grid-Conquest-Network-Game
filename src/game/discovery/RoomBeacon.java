@@ -61,6 +61,12 @@ public record RoomBeacon(String roomId, String roomName, String hostIp, int lobb
         return cleaned.isEmpty() ? DEFAULT_NAME : cleaned;
     }
 
+    /** True if both beacons say the same thing, ignoring the sequence counter. */
+    public boolean sameContentAs(RoomBeacon other) {
+        return other != null && equals(new RoomBeacon(other.roomId, other.roomName, other.hostIp,
+                other.lobbyPort, other.gamePort, other.players, other.maxPlayers, other.status, seq));
+    }
+
     /** The same room, announced as shutting down. */
     public RoomBeacon closed(long newSeq) {
         return new RoomBeacon(roomId, roomName, hostIp, lobbyPort, gamePort, players, maxPlayers,
